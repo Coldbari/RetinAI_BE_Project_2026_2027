@@ -11,3 +11,12 @@ and where the work goes next.
 The video was recorded partway through the staging work, so where its numbers and the main
 README disagree, the README is current. See the "Project video" note in the main README for the
 specifics.
+
+## Project presentation
+
+**https://youtu.be/Ug43TiW7KJk** — *"Retinal AI: Deep Learning-Based Retinal Disease Detection &
+Classification | Final Year Project"*.
+
+Its title keeps the earlier multi-disease framing. The deployed system screens for ROP only:
+diabetic retinopathy was parked and glaucoma withdrawn after a source-confound audit. Where the
+video and the main README disagree, the README is current.

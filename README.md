@@ -652,6 +652,12 @@ Taken at VESIT, Chembur, Mumbai, with the GPS Map Camera app. Originals and note
 the project narrowed to four classes, so its results slide shows older numbers; where the video and
 this README differ, the README is current.
 
+**Project Presentation (YouTube):** https://youtu.be/Ug43TiW7KJk — *"Retinal AI: Deep Learning-Based
+Retinal Disease Detection & Classification | Final Year Project"*. The title keeps the earlier
+multi-disease framing; the system described in this README screens for ROP only, diabetic
+retinopathy and glaucoma having been withdrawn. Where the video and this README differ, the README
+is current.
+
 ---
 
 ## Applications
