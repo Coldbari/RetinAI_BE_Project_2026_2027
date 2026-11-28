@@ -62,9 +62,11 @@
         <div id="camevidence" class="cam-evidence" hidden></div>
       </div>
       <div class="result-right">
+        <div class="stage-comparison-grid">
+          <div id="stagingcard" hidden></div>
+          <div id="comparisoncard" hidden></div>
+        </div>
         <div id="cards"></div>
-        <div id="stagingcard" hidden></div>
-        <div id="comparisoncard" hidden></div>
       </div>
     </div>
     <div class="actions">
@@ -74,50 +76,62 @@
   </section>
 
   <section class="panel models">
-    <h2>The two models</h2>
-    <div class="model-cards">
-      <div class="model-card">
-        <h3>Served model: {{ card.name if card else 'not loaded' }}</h3>
-        {% if card %}
-        <p>{{ card.architecture }}. Preprocessing: {{ card.preprocessing }}.</p>
-        <p class="card-caveat">{{ card.caveat }}</p>
-        <p class="muted small">Decides the verdict, the stage, the Grad-CAM and the PDF.
-           Screening line {{ '%.2f'|format(card.threshold * 100) if card.threshold else '—' }}%
-           (pre-registered cross-validation operating point). {{ card.status }}</p>
-        {# A number and its calibration status render as one unit: the old dashboard flagged
-           this and the guard test_miscalibrated_model_is_flagged_on_the_dashboard keeps it. #}
-        {% if calibration %}
-        <p class="muted small">Confidence:
-          {% if calibration.status == 'measured-miscalibrated' %}
-            <span class="cal bad">miscalibrated (ECE {{ '%.3f'|format(calibration.ece) }})</span>
-            — read the percentages as scores, not probabilities.
-          {% elif calibration.status == 'verified-uncalibrated' %}
-            <span class="cal warn">uncalibrated, measured (ECE {{ '%.3f'|format(calibration.ece) }})</span>
-          {% else %}
-            <span class="cal bad">calibration unverified</span>
+    <h2>Model overview</h2>
+    <p class="muted small model-table-intro">RETFound is the selected second model. It provides a stage comparison only and never decides the screening result.</p>
+    <div class="model-detail-table-wrap">
+      <table class="details-table">
+        <thead><tr>
+          <th scope="col">Model detail</th>
+          <th scope="col">Served: {{ card.name if card else 'not loaded' }}</th>
+          <th scope="col">Comparison: {{ comparison.name if comparison else 'not loaded' }}</th>
+        </tr></thead>
+        <tbody>
+          {% for row in detail_rows %}
+          <tr><th scope="row">{{ row.label }}</th><td>{{ row.served }}</td><td>{{ row.comparison }}</td></tr>
+          {% endfor %}
+          {% if not detail_rows %}
+          <tr><th scope="row">Status</th><td>Weights not loaded</td><td>Weights not loaded</td></tr>
           {% endif %}
-        </p>
-        {% endif %}
-        {% else %}
-        <p class="muted small">Weights missing: run scripts/deploy_rop_v3_weights.py.</p>
-        {% endif %}
-      </div>
-      <div class="model-card comparison">
-        <h3>Comparison model: {{ comparison.name if comparison else 'not loaded' }}</h3>
-        {% if comparison %}
-        <p>{{ comparison.architecture }}. Preprocessing: {{ comparison.preprocessing }}. {{ comparison.credit }}.</p>
-        <p class="card-caveat">{{ comparison.caveat }}</p>
-        <p class="muted small">{{ comparison.note }} Confidence:
-          <span class="cal bad">calibration unverified</span> — its percentages are scores.</p>
-        {% else %}
-        <p class="muted small">Weights missing: run scripts/deploy_comparison_weights.py.</p>
-        {% endif %}
-      </div>
+        </tbody>
+      </table>
     </div>
+    {# The measured headline stays on the page beside the model's name. Dropping it is what
+       test_the_one_page_carries_the_model_card and test_page_carries_both_model_cards catch:
+       a model card without its numbers invites the reader to assume the numbers are good. #}
+    {% if card and card.caveat %}
+    <p class="card-caveat">Served model — {{ card.caveat }}</p>
+    {% endif %}
+    {% if comparison and comparison_loaded and comparison.caveat %}
+    <p class="card-caveat">Comparison model — {{ comparison.caveat }} {{ comparison.note }}</p>
+    {% endif %}
+    {# A number and its calibration status render as one unit: the guard
+       test_miscalibrated_model_is_flagged_on_the_dashboard keeps this on the page. #}
+    {% if calibration %}
+    <p class="muted small">Served model confidence:
+      {% if calibration.status == 'measured-miscalibrated' %}
+        <span class="cal bad">miscalibrated (ECE {{ '%.3f'|format(calibration.ece) }})</span>
+        — read the percentages as scores, not probabilities.
+      {% elif calibration.status == 'verified-uncalibrated' %}
+        <span class="cal warn">uncalibrated, measured (ECE {{ '%.3f'|format(calibration.ece) }})</span>
+        — read the percentages as scores, not probabilities.
+      {% else %}
+        <span class="cal bad">calibration unverified</span> — its percentages are scores.
+      {% endif %}
+      {% if comparison %}The comparison model's confidence is
+      <span class="cal bad">calibration unverified</span>; its percentages are scores too.{% endif %}
+    </p>
+    {% endif %}
+    {% if comparison %}
+    <p class="model-status {% if comparison_loaded %}ready{% else %}unavailable{% endif %}">
+      {% if comparison_loaded %}RETFound is loaded and will be compared with the served model after analysis.
+      {% else %}{{ comparison.status_note }}{% if comparison.missing_weights %} Missing file: {{ comparison.missing_weights|join(', ') }}.{% endif %}{% endif %}
+    </p>
+    {% endif %}
+    <p class="muted small">Research prototype, not a medical device. Results require review by a qualified clinician.</p>
     <p class="muted small">{% if seen_guard %}Seen-photo guard on: an uploaded photo that is in
       the project's data is flagged.{% else %}Seen-photo guard off: results/comparison/seen_photos.json
       is absent.{% endif %}</p>
   </section>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', filename='js/main.js') }}?v=6"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/main.js') }}?v=8"></script>{% endblock %}

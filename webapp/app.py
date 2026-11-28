@@ -124,11 +124,21 @@ def _read_image(req, field="image", storage=None):
 @app.route("/")
 def index():
     diseases = [{"disease": m.disease, "loaded": m.loaded} for m in REGISTRY.models]
+    served_card = REGISTRY.staging.card
+    comparison_card = REGISTRY.comparison.card
+    served_details = (served_card or {}).get("details", {})
+    comparison_details = (comparison_card or {}).get("details", {})
+    detail_names = list(dict.fromkeys([*served_details, *comparison_details]))
+    detail_rows = [{"label": label,
+                    "served": served_details.get(label, "—"),
+                    "comparison": comparison_details.get(label, "—")}
+                   for label in detail_names]
     return render_template("screen.html", diseases=diseases,
-                           card=REGISTRY.staging.card,
+                           card=served_card,
                            calibration=getattr(REGISTRY.staging, "calibration", None),
-                           comparison=REGISTRY.comparison.card,
+                           comparison=comparison_card,
                            comparison_loaded=REGISTRY.comparison.loaded,
+                           detail_rows=detail_rows,
                            seen_guard=bool(SEEN_PHOTOS))
 
 

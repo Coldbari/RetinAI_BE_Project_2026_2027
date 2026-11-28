@@ -119,7 +119,7 @@ function renderStaging(st, rop) {
      <b>${st.any_rop_probability}%</b></div>`;
   host.innerHTML = `
     <div class="card staging">
-      <h3>Our model — ICROP stage: ${st.prediction}
+      <h3><span>${esc(st.model || "Served staging model")}<br>ICROP stage: ${esc(st.prediction)}</span>
         <span class="risk r-preview">research preview</span></h3>
       <div class="rec">Six-class ICROP-3 staging by the served ensemble. This is <b>not</b> the
         screening decision above and must not be read as one.</div>
@@ -142,27 +142,39 @@ function agreeBadge(a) {
   return `<span class="agree ${cls}">${txt}</span>`;
 }
 
-function renderComparison(cmp, st) {
+function renderComparison(cmp, st, status) {
   const host = $("comparisoncard");
   if (!host) return;
-  if (!cmp) { host.hidden = true; host.innerHTML = ""; return; }
+  if (!cmp) {
+    if (status && status.available === false) {
+      host.innerHTML = `<div class="card comparison unavailable">
+        <h3>${esc(status.model || "RETFound-DINOv2 ViT-L/14 + LoRA")} · not run</h3>
+        <p class="rec">${esc(status.message || "The trained RETFound weights are unavailable. No comparison score was produced.")}</p>
+      </div>`;
+      host.hidden = false;
+    } else {
+      host.hidden = true; host.innerHTML = "";
+    }
+    return;
+  }
   const entries = Object.entries(cmp.scores).sort((a, b) => b[1] - a[1]);
   const bars = entries.map(([k, v]) =>
     `<div class="scoreline"><span${k === cmp.prediction ? ' class="on"' : ""}>${k}</span><span>${v}%</span></div>
      <div class="bar"><span class="${k === cmp.prediction ? "on" : ""}" style="width:${v}%"></span></div>`).join("");
   const a = cmp.agreement || {};
+  const uncovered = cmp.not_covered || [];
+  const anyRopLabel = uncovered.length
+    ? `Any ROP <i>(sum of covered disease stages; this model does not cover ${esc(uncovered.join(", "))})</i>`
+    : `Any ROP <i>(all non-Normal stages added together)</i>`;
+  const membersLabel = cmp.members_note || `${cmp.n_members} members`;
   host.innerHTML = `
     <div class="card comparison">
-      <h3>Comparison model — stage: ${cmp.prediction} ${agreeBadge(a)}</h3>
-      <div class="compare-row">
-        <div>Our model<b>${st ? esc(st.prediction) : "—"}</b></div>
-        <div>Comparison model<b>${esc(cmp.prediction)}</b></div>
-      </div>
+      <h3><span>${esc(cmp.model || "Comparison model")}<br>Stage: ${esc(cmp.prediction)}</span>${agreeBadge(a)}</h3>
       <div class="rec">${esc(a.message || "")}</div>
-      <div class="anyrop"><span>Any ROP <i>(stages 1–3 added together; this model has no Stage 4/5 or AP-ROP)</i></span>
+      <div class="anyrop"><span>${anyRopLabel}</span>
         <b>${cmp.any_rop_probability}%</b></div>
       ${bars}
-      <p class="dm-raw">${esc(cmp.model)} · ${esc(cmp.credit || "")} · ${cmp.n_members} seeds averaged.
+      <p class="dm-raw">${esc(cmp.model)} · ${esc(cmp.credit || "")} · ${esc(membersLabel)}.
         ${esc(cmp.note || "")}</p>
     </div>`;
   host.hidden = false;
@@ -261,7 +273,7 @@ function render(res) {
   // from the previous upload can never survive into a "not gradable" result.
   const st = ungradable ? null : res.staging;
   renderStaging(st, res.findings.find(f => f.disease === "ROP" && f.available));
-  renderComparison(ungradable ? null : res.comparison, st);
+  renderComparison(ungradable ? null : res.comparison, st, res.comparison_status);
 
   // visualization — one heatmap per positive disease, not one for the whole image
   heatmaps = res.heatmaps || (res.heatmap ? [{ disease: res.heatmap_disease, image: res.heatmap }] : []);
@@ -382,6 +394,7 @@ const esc = (t) => String(t).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">
 function renderEye(res) {
   eyeSummary = { eye: res.eye, laterality: res.laterality, warnings: res.warnings };
   const e = res.eye, ce = res.comparison_eye;
+  const compareStatus = res.comparison_status;
   const cmpLine = ce
     ? `<div class="compare-row">
          <div>Our model (eye)<b>${esc(e.stage)}</b></div>
@@ -389,11 +402,14 @@ function renderEye(res) {
        </div><div class="rec">${esc((ce.agreement || {}).message || "")}
          Comparison driven by photo ${ce.driving_photo + 1}.</div>`
     : "";
+  const cmpUnavailable = !ce && compareStatus && compareStatus.available === false
+    ? `<p class="model-status unavailable">${esc(compareStatus.model)} was not run. ${esc(compareStatus.message || "Trained weights are unavailable; no comparison result was produced.")}</p>`
+    : "";
   $("eyecard").innerHTML = `<div class="card staging eye-card">
     <h3>Eye summary (${esc(res.laterality)}): ${esc(e.stage)}</h3>
     <div class="rec">Worst view across ${res.per_photo.length} photograph(s) &mdash; driven by
       <b>photo ${e.driving_photo + 1}</b>. Research preview, not a clinical grade.</div>
-    ${cmpLine}
+    ${cmpLine}${cmpUnavailable}
     ${res.warnings.map(w => `<p class="muted small">&#9888; ${esc(w)}</p>`).join("")}</div>`;
   $("eyecard").hidden = false;
   $("eyephotos").innerHTML = res.per_photo.map((p, i) => {

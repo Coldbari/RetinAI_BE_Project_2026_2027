@@ -38,6 +38,7 @@ MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
 SOURCE_CLASSES = ["NORMAL", "STAGE1", "STAGE2", "STAGE3"]
 CLASSES = ["Normal", "Stage 1", "Stage 2", "Stage 3"]        # our names for the same classes
 NOT_COVERED = ("Stage 4/5", "AP-ROP")
+FULL_STAGE_CLASSES = [*CLASSES, *NOT_COVERED]
 
 
 class LoRALinear(nn.Module):
@@ -104,58 +105,65 @@ def to_input(image: Image.Image, store: int, img: int) -> torch.Tensor:
     return x.unsqueeze(0)
 
 
-def compare(ours: str | None, theirs: str) -> dict:
-    """How the comparison model's stage relates to arm B's: agree / disagree / not covered."""
+def compare(ours: str | None, theirs: str, classes=CLASSES) -> dict:
+    """Compare stages, respecting the classes covered by the comparison model."""
     if ours is None:
         return {"status": "no_reference", "ours": None, "theirs": theirs,
                 "message": "Our model produced no stage for this photo."}
-    if ours in NOT_COVERED:
+    if ours not in classes:
         return {"status": "not_covered", "ours": ours, "theirs": theirs,
-                "message": f"Our model says {ours}. The comparison model only knows Normal to "
-                           f"Stage 3, so it cannot agree or disagree; it answered {theirs}."}
+                "message": f"Our model says {ours}, which the comparison model does not cover; "
+                           f"it answered {theirs}."}
     if ours == theirs:
         return {"status": "agree", "ours": ours, "theirs": theirs,
                 "message": f"Both models say {ours}."}
-    gap = abs(CLASSES.index(ours) - CLASSES.index(theirs))
+    order = FULL_STAGE_CLASSES if ours in FULL_STAGE_CLASSES and theirs in FULL_STAGE_CLASSES else classes
+    gap = abs(order.index(ours) - order.index(theirs))
     return {"status": "disagree", "ours": ours, "theirs": theirs, "adjacent": gap == 1,
             "message": f"Our model says {ours}; the comparison model says {theirs}"
                        + (" (one stage apart)." if gap == 1 else f" ({gap} stages apart).")}
 
 
-def eye_from_comparisons(per_photo: list[dict]) -> dict | None:
+def eye_from_comparisons(per_photo: list[dict], classes=CLASSES) -> dict | None:
     """The worst-view rule on the comparison model's per-photo stages (same rule as ours)."""
     cands = []
     for i, p in enumerate(per_photo):
         c = p.get("comparison") if p.get("gradable", True) else None
         if not c or not c.get("prediction"):
             continue
-        idx = CLASSES.index(c["prediction"])
+        if c["prediction"] not in classes:
+            continue
+        idx = classes.index(c["prediction"])
         cands.append((idx, float(c["scores"][c["prediction"]]), i))
     if not cands:
         return None
     top = max(c[0] for c in cands)
     idx, _, drv = max((c for c in cands if c[0] == top), key=lambda c: (c[1], -c[2]))
-    return {"stage_index": idx, "stage": CLASSES[idx], "driving_photo": drv}
+    return {"stage_index": idx, "stage": classes[idx], "driving_photo": drv}
 
 
 class ComparisonModel:
     """Loads once, fails soft: a missing file leaves `loaded` False and the app still boots."""
 
     CLASSES = CLASSES
-    NOTE = ("Second opinion only. This model never decides the verdict. Trained by a teammate on "
-            "a photo-level split of our photos; its numbers carry infant leakage and it has seen "
-            "part of our test data, so use new photos.")
+    NOTE = ("Comparison only; this model never decides the screening verdict. It was trained "
+            "using a photo-level split that overlaps the project dataset, so performance figures "
+            "are not directly comparable with the served model.")
 
     def __init__(self, device, spec: dict | None):
         self.loaded, self.card, self.load_seconds, self.spec = False, None, None, spec or {}
         if not spec:
             return
+        self.card = self._unavailable_card()
         try:
             t0 = time.perf_counter()
             bb_path = Path(spec["backbone"])
             adapter_paths = [Path(a["file"]) for a in spec["adapters"]]
             missing = [str(p) for p in [bb_path, *adapter_paths] if not p.exists()]
             if missing:
+                self.card["missing_weights"] = [Path(p).name for p in missing]
+                self.card["status_note"] = ("RETFound is selected for comparison but was not run. "
+                    "Its trained backbone checkpoint is missing; no comparison scores are shown.")
                 print(f"[webapp] comparison model unavailable: missing {missing} "
                       f"(run scripts/deploy_comparison_weights.py)")
                 return
@@ -180,27 +188,51 @@ class ComparisonModel:
             self.probs(Image.new("RGB", (self.store, self.store), (120, 40, 20)))   # warm up
             self.load_seconds = round(time.perf_counter() - t0, 2)
             self.loaded = True
+            self.card["loaded"] = True
             print(f"[webapp] comparison model loaded: {self.card['name']} on {device} in "
                   f"{self.load_seconds}s | {len(self.members)} adapter sets, tta={self.tta}")
         except Exception as e:                           # pragma: no cover - defensive boot
+            self.card["status_note"] = ("RETFound is selected for comparison but could not be "
+                f"loaded: {e}. No comparison scores are shown.")
             print(f"[webapp] comparison model unavailable: {e}")
+
+    def _unavailable_card(self) -> dict:
+        name = self.spec.get("name", "RETFound-DINOv2 ViT-L/14 + LoRA")
+        architecture = "RETFound-DINOv2 ViT-L/14 with LoRA adapters and a four-class stage head"
+        return {
+            "name": name,
+            "loaded": False,
+            "architecture": architecture,
+            "role": "Comparison only — never decides screening",
+            "details": {
+                "Role": "Second stage estimate only; never decides screening",
+                "Architecture": architecture,
+                "Stage coverage": "Normal, Stage 1, Stage 2, Stage 3; no Stage 4/5 or AP-ROP",
+                "Input and preprocessing": "280 px input; black-border crop, 320 px resize, CLAHE, 280 px resize, ImageNet normalisation",
+                "Inference": "Three trained seed adapters averaged; four-view flip augmentation",
+            },
+        }
 
     def _card(self) -> dict:
         s, cfg = dict(self.spec.get("scores") or {}), self.cfg
-        return {"name": self.spec["name"], "credit": self.spec.get("credit", ""),
-                "role": "comparison only — never decides",
-                "architecture": f"RETFound-DINOv2 ViT-L/14, frozen, LoRA rank {cfg['lora_r']} "
-                                f"alpha {cfg['lora_alpha']} on attention + MLP layers, "
-                                f"{self.img} px input, 4-way head",
-                "preprocessing": f"black-border crop, resize {self.store}, CLAHE, resize {self.img}, "
-                                 f"ImageNet normalisation" + (", 4-view flip TTA" if self.tta else ""),
-                "classes": list(CLASSES), "n_members": len(self.members),
-                "seeds": [m["seed"] for m in self.members], "scores": s,
-                "caveat": (f"{s.get('accuracy', 0) * 100:.1f}% accuracy, QWK {s.get('qwk', 0):.3f} on "
-                           f"its own {s.get('n_test_photos', '?')}-photo test split, 4 classes. "
-                           f"{s.get('split', '')}; {s.get('overlap_with_our_tests', '')}. Not "
-                           f"externally validated."),
-                "note": self.NOTE}
+        members = len(self.members)
+        card = self._unavailable_card()
+        card.update({
+            "loaded": True,
+            "credit": self.spec.get("credit", ""),
+            "preprocessing": f"black-border crop, resize {self.store}, CLAHE, resize {self.img}, "
+                             f"ImageNet normalisation" + (", 4-view flip TTA" if self.tta else ""),
+            "classes": list(CLASSES), "n_members": members,
+            "seeds": [m["seed"] for m in self.members], "scores": s,
+            "caveat": (f"Its own photo-level test split reports {s.get('accuracy', 0) * 100:.1f}% "
+                       f"accuracy and QWK {s.get('qwk', 0):.3f}; the split overlaps the project "
+                       "dataset and is not directly comparable."),
+            "note": self.NOTE,
+        })
+        card["details"]["Inference"] = (
+            f"{members} trained seed adapters averaged; "
+            f"{'four-view flip augmentation' if self.tta else 'single view'}")
+        return card
 
     @torch.no_grad()
     def member_probs(self, image: Image.Image) -> np.ndarray:
@@ -229,5 +261,8 @@ class ComparisonModel:
                 "scores": {c: round(float(probs[i]) * 100, 1) for i, c in enumerate(CLASSES)},
                 "any_rop_probability": round(float(1.0 - probs[0]) * 100, 1),
                 "n_members": len(self.members), "classes": list(CLASSES),
+                "members_note": f"{len(self.members)} seeds averaged",
                 "not_covered": list(NOT_COVERED), "agreement": compare(ours, CLASSES[idx]),
                 "note": self.NOTE}
+
+

@@ -8,17 +8,17 @@ when a checkpoint is missing, so the app still boots and says so.
 Since 1 Nov 2026 the ROP stage AND the binary ROP decision come from ``StagingEnsemble``:
 DINOv2 ViT-S/14, the probability-averaged ensemble of the five CV-fold checkpoints of seed 42
 (arm B of docs/paper/PROTOCOL_V2.md, configs/rop_staging_deploy.yaml). It replaced the
-EfficientNetV2-S structured model (``StagingPreview``, kept loadable for comparison behind
-``RETINAI_LEGACY_STAGING=1``), which had itself replaced the ResNet50 head on 19 Aug 2026
+EfficientNetV2-S structured model, which had itself replaced the ResNet50 head on 19 Aug 2026
 after an external audit measured that head flagging every image at a hospital it never
-trained on. Serving device: CUDA, else MPS, else CPU.
+trained on. The retired EfficientNet is not used as a comparison fallback. If RETFound weights
+are missing, the UI says so and shows no second-model prediction. Serving device: CUDA, else
+MPS, else CPU.
 """
 from __future__ import annotations
 
 import base64
 import io
 import json
-import os
 from pathlib import Path
 
 import numpy as np
@@ -385,11 +385,11 @@ def assert_not_cached_cfg(cfg, where):
 
 
 class StagingPreview:
-    """LEGACY (not served since 1 Nov 2026): the EfficientNetV2-S structured staging model.
+    """Retired EfficientNetV2-S model implementation, not constructed by the app.
 
-    Replaced as THE staging + screening model by ``StagingEnsemble`` (DINOv2 ViT-S/14). Kept
-    loadable for side-by-side comparison only — ``Registry`` builds it when the environment sets
-    ``RETINAI_LEGACY_STAGING=1`` and stores it as ``registry.legacy_staging``; no route reads it.
+    ``StagingEnsemble`` (DINOv2 ViT-S/14) replaced this as the served ROP stage and screening
+    model. RETFound is the only comparison model; this class remains solely for its stage-name
+    list and is not used for predictions.
 
     6-class ICROP staging — RESEARCH PREVIEW, not a clinical output.
 
@@ -404,9 +404,8 @@ class StagingPreview:
     """
 
     CLASSES = ["Normal", "Stage 1", "Stage 2", "Stage 3", "Stage 4/5", "AP-ROP"]
-    NOTE = ("Stage breakdown of the SAME model that produced the screening result above — "
-            "not a second opinion. The stage label is a research output: cross-validated, "
-            "single-seed, and not a clinical grade.")
+    NOTE = ("Historical staging output from a separate model. This single-fold checkpoint is "
+            "comparison-only and is not a clinical grade.")
 
     def __init__(self, device):
         self.loaded = False
@@ -651,6 +650,8 @@ class StagingEnsemble:
     def _card(self, dep) -> dict:
         s = dep.scores.to_dict()
         lo, hi = s["single_checkpoint_qwk_5class"]
+        data = self.cfg.data
+        threshold = self.screening["threshold"] if self.screening else None
         return {
             "name": dep.model_name, "arm": dep.arm, "seed": int(dep.seed),
             "ensemble": dep.ensemble, "n_members": len(self.members),
@@ -663,7 +664,14 @@ class StagingEnsemble:
                        f"({s['n_eyes']} eyes, development half): QWK {s['qwk_5class']:.3f}, "
                        f"accuracy {s['accuracy'] * 100:.1f}%, macro-F1 {s['macro_f1']:.3f}; "
                        f"single checkpoints {lo:.3f}–{hi:.3f}. The locked half is unopened."),
-            "threshold": self.screening["threshold"] if self.screening else None,
+            "threshold": threshold,
+            "details": {
+                "Role": "Screening verdict, six-class stage, Grad-CAM and report",
+                "Architecture": "DINOv2 ViT-S/14, 4 register tokens, six-class head",
+                "Stage coverage": ", ".join(data.class_names),
+                "Input and preprocessing": "392 px input; circle crop, letterbox, CLAHE and ImageNet normalisation",
+                "Inference": f"Five fold checkpoints averaged; seed {int(dep.seed)}",
+            },
             "status": "Research prototype, not a medical device.",
         }
 
@@ -1138,14 +1146,15 @@ class Registry:
             dm.applies_to = list(m.get("applies_to") or [])
             self.models.append(dm)
         self.contexts = self._validate_contexts(spec, registry_path)
-        # THE staging + screening model (see StagingEnsemble). The EfficientNet structured model
-        # it replaced stays loadable for comparison only, never served.
+        # THE staging + screening model (see StagingEnsemble).
         self.staging = StagingEnsemble(self.device,
                                        (spec.get("staging") or {}).get("config", DEPLOY_CFG))
-        self.legacy_staging = (StagingPreview(self.device)
-                               if os.environ.get("RETINAI_LEGACY_STAGING") == "1" else None)
-        # The demo's second opinion (webapp/comparison.py): shown beside the ensemble's stage,
-        # never a decision. Absent files -> loaded False and the page says so.
+        # The retired EfficientNet structured model is never constructed. The attribute stays,
+        # pinned to None, because test_the_registry_serves_the_ensemble_and_not_the_legacy_model
+        # asserts on it — removing it turns that guard into an AttributeError instead of a check.
+        self.legacy_staging = None
+        # RETFound is the only comparison model. Missing weights are shown as unavailable;
+        # never substitute a different architecture or invent a comparison result.
         self.comparison = ComparisonModel(self.device, spec.get("comparison"))
         rop = next((m for m in self.models if m.disease == "ROP"), self.models[0])
         # NOTE: the gate is an ImageNet ResNet-50 and must keep ImageNet normalisation. If a
@@ -1309,6 +1318,11 @@ class Registry:
             "findings": findings,
             "staging": staging,
             "comparison": comparison,
+            "comparison_status": ({
+                "model": self.comparison.card["name"],
+                "available": self.comparison.loaded,
+                "message": self.comparison.card.get("status_note", ""),
+            } if self.comparison.card else None),
             "heatmaps": heatmaps,
             # legacy single-heatmap fields kept so older callers keep working
             "heatmap": heatmaps[0]["image"] if heatmaps else None,
@@ -1331,16 +1345,23 @@ class Registry:
         out = eye_from_photos(per_photo, eye)
         # The same worst-view rule on the comparison model's stages, so the two eye answers
         # are built the same way before they are compared.
-        comparison_eye = eye_from_comparisons(per_photo)
+        comparison_eye = eye_from_comparisons(
+            per_photo, getattr(self.comparison, "CLASSES", None) or None)
         if comparison_eye:
-            comparison_eye["agreement"] = compare(out["eye"]["stage"], comparison_eye["stage"])
+            comparison_eye["agreement"] = compare(
+                out["eye"]["stage"], comparison_eye["stage"],
+                classes=getattr(self.comparison, "CLASSES", None))
         # Grad-CAM for the DRIVING photo only: it is the one the page shows, and a five-model
         # Grad-CAM per positive photo would put a 16-photo severe eye far past the 10 s budget.
         d = out["eye"]["driving_photo"]
         hm = self._heatmaps(images[d], per_photo[d]["findings"])
         per_photo[d].update(heatmaps=hm, heatmap=hm[0]["image"] if hm else None,
                             heatmap_disease=hm[0]["disease"] if hm else None)
-        return {"per_photo": per_photo, "comparison_eye": comparison_eye, **out}
+        status = self.comparison.card
+        return {"per_photo": per_photo, "comparison_eye": comparison_eye,
+                "comparison_status": ({"model": status["name"],
+                    "available": self.comparison.loaded,
+                    "message": status.get("status_note", "")} if status else None), **out}
 
     def summary(self):
         """Per-disease status + headline test metrics for the dashboard."""

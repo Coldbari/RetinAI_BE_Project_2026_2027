@@ -7,7 +7,7 @@
   "ensemble": "mean_prob",
   "config": "configs/rop_staging_deploy.yaml",
   "training_config": "configs/rop_staging_dinov2.yaml",
-  "commit": "3f7b79f",
+  "commit": "148d877",
   "folds": [
     {
       "fold": 0,
@@ -60,7 +60,8 @@
     "any_rop_sensitivity": 0.656,
     "any_rop_specificity": 1.0,
     "severe_sensitivity": 0.924,
-    "any_rop_sensitivity_image": 0.314
+    "any_rop_sensitivity_image": 0.314,
+    "ece_eye": 0.144
   },
   "operating_point": {
     "source": "results/rop/v3/v3_scores.json",

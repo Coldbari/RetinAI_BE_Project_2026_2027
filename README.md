@@ -13,9 +13,10 @@
 RetinAI classifies a colour fundus photograph of a premature infant into one of **four classes**:
 **Normal, Stage 1, Stage 2, Stage 3**. Advanced disease (**Stage 4/5 and AP-ROP**) is grouped into
 **Stage 3**. The model is **RETFound-DINOv2 (ViT-Large, about 304M parameters, frozen) adapted with
-Low-Rank Adaptation (LoRA)**, so only a few million adapter parameters are trained. This is the only
-model kept in this repository. CNN and classical-machine-learning results are retained as
-baselines for comparison.
+Low-Rank Adaptation (LoRA)**, so only a few million adapter parameters are trained. CNN and
+classical-machine-learning results are retained as baselines for comparison. A second, six-class
+system is also in this repository and is the one the web application serves — see
+[Two systems in this repository](#two-systems-in-this-repository).
 
 > The paper draft says Stage 4/5 and AP-ROP were *excluded* from the 3,141-image set.
 > If the reported numbers were computed with those images excluded rather than merged, either
@@ -26,16 +27,40 @@ baselines for comparison.
 capstone project. It has no regulatory clearance and was never prospectively validated, so it must
 not be used for real diagnosis. A qualified clinician confirms every finding.
 
+## Two systems in this repository
+
+This repository carries **two** pieces of work on the same disease. They use different class
+schemes, different splits and different test sets, so **their numbers cannot be compared with each
+other.** Both are reported here in full, side by side, rather than ranked.
+
+| | **A — the served six-class stager** | **B — the four-class comparison study** |
+|---|---|---|
+| Model | DINOv2 ViT-S/14, 22 M parameters, fully fine-tuned, five-fold ensemble | RETFound-DINOv2 ViT-L/14, 304 M frozen + LoRA adapters, three seeds |
+| Classes | 6 — Normal, Stage 1, 2, 3, Stage 4/5, AP-ROP | 4 — Normal, Stage 1, 2, 3 (Stage 4/5 and AP-ROP merged into Stage 3) |
+| Split | by infant; a fourth hospital held out entirely, half of it sealed and opened once | photo-level, one stratified split, both sources merged before splitting |
+| Headline | QWK 0.752 per eye at a hospital never trained on (230 eyes); screening AUC 0.835 there | 84.4% accuracy on its own 315-image test set (QWK 0.900) |
+| Honest limit | staging degrades off-site (about one diseased eye in four found per photograph); the probabilities are uncalibrated | images of one infant fall on both sides of the split, so the figure is inflated; no external validation |
+| In the application | **this is what `webapp/` serves** — verdict, stage, Grad-CAM and PDF report | shown beside it as a second opinion; it never decides |
+
+**Which number is the project's result?** Arm A's, because it is the one measured at a hospital the
+model had never seen. Arm B's 84.4% is the higher figure but is not a generalisation estimate: 73%
+of its test photographs share an infant with its training set. Saying so is the point of reporting
+both.
+
+The sections below document **arm B** in detail. Arm A's full write-up is in
+[docs/PROJECT_REPORT.md](docs/PROJECT_REPORT.md) and [RETINAI_FINAL_SUMMARY/](RETINAI_FINAL_SUMMARY/),
+its configuration in [configs/rop_staging_deploy.yaml](configs/rop_staging_deploy.yaml), and its
+scores in [results/rop_staging_v3/MANIFEST.json](results/rop_staging_v3/MANIFEST.json).
+
 **Project evolution.** The project began as a three-disease screener (diabetic retinopathy, ROP,
-glaucoma) and later became a six-class ROP stager (EfficientNetV2-S, ResNet50 and a DINOv2 ViT-S/14
-ensemble). Those models and the DR and glaucoma code were retired and removed from this repository.
-The earlier work stays in the team's private development repository. This README documents only the
-four-class RETFound-DINOv2 LoRA system and its baselines.
+glaucoma). DR was parked and glaucoma withdrawn after a source-confound audit; both are gone from
+this repository. What remains is the two ROP arms above.
 
 ---
 
 ## Table of Contents
 
+0. [Two systems in this repository](#two-systems-in-this-repository)
 1. [Team Details](#team-details)
 2. [Guide Details](#guide-details)
 3. [Problem Statement](#problem-statement)
@@ -242,7 +267,7 @@ programmed. The table lists the compute used. It is filled in because the templa
 | Sr. No. | Component | Specification | Quantity | Purpose |
 |---|---|---|---|---|
 | 1 | Laptop GPU | NVIDIA RTX 4050, 6 GB VRAM, bfloat16 mixed precision | 1 | Training and evaluating all models |
-| 2 | Demo / development machine | 1 | Running the local web app |
+| 2 | Demo / development machine | Apple silicon laptop, MPS acceleration; CPU-only inference also supported | 1 | Running the local web app |
 | 3 | Fundus camera (third-party) | RetCam-class contact camera, not built by us | n/a | Origin of the public dataset images |
 
 ---
@@ -313,10 +338,12 @@ Weeks are counted from Monday 08 Jun 2026 (Week 1). Today is in Week 22 (02 to 0
 | Week 8–11 (27 Jul – 23 Aug) | Audits, ROP staging experiments, verification | Completed |
 | Week 12–15 (24 Aug – 20 Sep) | Paper draft, demo hardening, preprocessing study, dataset packaging | Completed |
 | Week 16–18 (21 Sep – 11 Oct) | Post-proposal review prepared and presented | Completed |
-| Week 19–21 (12 Oct – 01 Nov) | Review feedback, model comparison rounds | Completed |
-| Four-class experiments: CNNs, classical ML, RETFound-DINOv2 LoRA sweep | 
-| Week 22 (02–08 Nov) | Decision to keep only RETFound-DINOv2 LoRA; README, paper and report reconciled; repository cleanup | In progress |
-| Next | Finish and submit the paper; complete the project report; publish LoRA adapter weights | Planned |
+| Week 19–21 (12 Oct – 01 Nov) | Review feedback, model comparison rounds; four-class experiments: CNNs, classical ML, RETFound-DINOv2 LoRA sweep | Completed |
+| Week 22 (02–08 Nov) | Four-class arm settled on RETFound-DINOv2 LoRA; README, paper and report reconciled; repository cleanup | Completed |
+| Week 23 (09–15 Nov) | Paper 4 revised after three independent reviews; results compendium and teammate audit refreshed | Completed |
+| Week 24 (16–22 Nov) | Project review with the faculty panel (21 Nov, geotagged); comparison model restored and running beside the served model in the app; demo filenames de-identified | Completed |
+| Week 25 (23–28 Nov) | Final presentation deck and viva script; one-command `./demo.sh`; checkpoint fetch and publish scripts; both arms documented side by side in this log book | Completed |
+| Next | Finish and submit the paper; complete the project report; publish the served checkpoints to the model repository | Planned |
 
 ---
 
@@ -342,6 +369,9 @@ history is in a private repository. The template asks for a commit link per week
 | 16–19 | 22 Sep–17 Oct | Post-proposal review prepared and presented; feedback: change the model and approach | Thin eye-level data | 9 |
 | 19–22 | 18 Oct–05 Nov | Model comparison rounds including the RETFound-DINOv2 LoRA model | Models tied; seed variation large | 72 |
 | 22 | 06–08 Nov | Decision: four classes, keep only RETFound-DINOv2 LoRA; README, paper and black book reconciled against the result files | Classical ML scored on a different test set; 280-px runs were finished but reported as unfinished | 0 so far |
+| 23 | 09–15 Nov | Paper 4 (the whole development from hand-crafted features to transformers) revised after three independent reviews; release PDFs of the paper and its supplement; results compendium and the teammate-package audit regenerated from the result files | The three reviews disagreed on how firmly the architecture comparison could be stated; settled on reporting it as a tie, since the per-fold differences reverse sign with the seed | 2 |
+| 24 | 16–22 Nov | **Project review with the faculty panel on 21 Nov**, photographed with GPS Map Camera. The comparison model was restored and now runs beside the served model in the app: its frozen 607 MB RETFound backbone had gone missing, leaving only the LoRA adapters, and was rebuilt from the teammate's source package and verified against the recorded SHA-256. All 34 demonstration images renamed to drop sex, gestational age and birth weight from their filenames | The backbone is gitignored and had been lost once already; the upstream RETFound weights are gated and cannot be redistributed, so the restore path is documented instead. The de-identification guard had been failing on those 34 filenames since before November | 3 |
+| 25 | 23–28 Nov | Ten-slide final presentation deck built from the result files, with a timed four-speaker viva script in its speaker notes; `./demo.sh` made a single command that creates the environment, verifies every checkpoint against its manifest hash and restores what is missing; `scripts/fetch_weights.py` and `scripts/publish_weights.py` added; geotagged review photographs and the second project video added to this log book; both project arms now documented side by side above | The served checkpoints are 437 MB and GitHub rejects any file over 100 MB, so they go to the Hugging Face model repository rather than here — until they are published there, a fresh clone falls back to the retired ResNet50 | 3 |
 
 ---
 
@@ -349,8 +379,8 @@ history is in a private repository. The template asks for a commit link per week
 
 | File Type | File Name / Link | Description |
 |---|---|---|
-| System architecture | [images/system_architecture.png](images/system_architecture.png) |
-| Flowchart | [images/flowchart.png](images/flowchart.png) |
+| System architecture | [images/system_architecture.png](images/system_architecture.png) | Block diagram of the pipeline, from fundus photograph to stage, explanation and report |
+| Flowchart | [images/flowchart.png](images/flowchart.png) | Step-by-step flow of a single prediction through preprocessing, model and decision |
 | Results: foundation models | `results/fm_results.csv` | 19 rows: 12 RETFound-LoRA runs, 6 CNNs, one ensemble |
 | Results: CNNs | `results/cnn_results.csv` | 6 CNNs and their top-3 ensemble |
 | Results: classical ML | `results/results.csv` | 12 classical classifiers |
@@ -458,7 +488,8 @@ RetinAI_BE_Project_2026_2027/
 ├── rop_ml/                  ← classical features and classifiers
 ├── rop_cnn/                 ← six CNNs and the top-3 ensemble
 ├── rop_foundation/          ← DINOv2 and RETFound-DINOv2 + LoRA
-├── webapp/                  ← Flask app serving the RETFound LoRA model
+├── webapp/                  ← Flask app: serves arm A (six-class DINOv2 ensemble);
+│                              shows arm B's RETFound LoRA stage beside it, never deciding
 ├── results/
 │   ├── cnn_results.csv
 │   ├── results.csv          ← classical ML
@@ -466,7 +497,7 @@ RetinAI_BE_Project_2026_2027/
 ├── images/                  ← architecture, flowchart, result figures
 ├── docs/                    ← paper, project report, review decks
 ├── hardware/                ← "not applicable" note
-└── geotagged_images/        ← team photographs from the 5 Nov 2026 demonstration
+└── geotagged_images/        ← team photographs: 5 Nov demonstration, 21 Nov project review
 ```
 
 **Not in this repository:** patient-level data and image lists, the pretrained RETFound checkpoint
