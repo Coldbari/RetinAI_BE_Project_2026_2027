@@ -629,8 +629,18 @@ Add these figures to `images/`:
 
 ### Geotagged photographs
 
-Taken Thursday 5 November 2026 at VESIT, Chembur, Mumbai, with the GPS Map Camera app.
-Originals and notes are in [geotagged_images/](geotagged_images/).
+Taken at VESIT, Chembur, Mumbai, with the GPS Map Camera app. Originals and notes are in
+[geotagged_images/](geotagged_images/).
+
+**Project review — Saturday 21 November 2026, 12:29 IST**
+
+![The faculty panel and the team in the Electronics laboratory, 21 Nov 2026](geotagged_images/2026-11-21_review_panel_in_the_lab.jpg)
+
+![The team showing the running app and the code to the panel, 21 Nov 2026](geotagged_images/2026-11-21_walking_the_panel_through_the_app.jpg)
+
+![The team answering the panel's questions, 21 Nov 2026](geotagged_images/2026-11-21_answering_the_panel.jpg)
+
+**Demonstration — Thursday 5 November 2026**
 
 ![The four team members at the demo station, 5 Nov 2026, 14:05](geotagged_images/2026-11-05_team_at_the_demo_station.jpg)
 
